@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DateAbase · Query Playground</title>
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css"
+      integrity="sha512-9C2rYZRk5v0zzakDx4zY/boYYGr2susx6bwyqSsNmHNaA9x1A7VzzvVhKYg7aVJig2dm0Ewo/x+KD6c8X1sC2w=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css"
+      integrity="sha512-A99w8lp10WxupwP9BqJH6cFFz7opHGt1cps4yQPdhxG2zaGqm4QDAYbAZx7Xw9u0edPFpKnz03WxZmf0RduCMw=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css"
+      integrity="sha512-LcJsteVEh9UpAJZciV06P88eaJEqn3Ejj6+UeJ8V+RaH//RUW2KIiMzFxLpy0X58F3RrgPf63eNbUsVTNff7kA=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="logo-icon">DB</div>
+          <div>
+            <span class="brand-name">DateAbase</span>
+            <p class="tagline">
+              Where every ex is a “record” you forgot to delete.
+            </p>
+          </div>
+        </div>
+        <nav class="nav">
+          <button class="nav-item active">
+            <span>📊</span>
+            Dashboard
+          </button>
+          <button class="nav-item">
+            <span>❤️</span>
+            My Matches
+          </button>
+          <button class="nav-item">
+            <span>✉️</span>
+            Messages
+          </button>
+          <button class="nav-item">
+            <span>🔍</span>
+            Discover
+          </button>
+          <button class="nav-item">
+            <span>⚙️</span>
+            Settings
+          </button>
+        </nav>
+        <div class="profile-card">
+          <div class="avatar">U</div>
+          <div>
+            <p class="profile-name">User_123</p>
+            <button class="logout">Logout</button>
+          </div>
+        </div>
+      </aside>
+
+      <main class="dashboard">
+        <header class="dashboard-header">
+          <div>
+            <p class="eyebrow">Query Editor</p>
+            <h1>Find Your Match</h1>
+          </div>
+          <button class="cta">Execute Query</button>
+        </header>
+
+        <section class="grid">
+          <div class="card query-card">
+            <textarea id="query-input">
+SELECT id, name, city
+FROM matches
+WHERE status = 'open'
+            </textarea>
+            <div class="helper-row">
+              <span>Ctrl + Enter — Validate</span>
+              <span>Ctrl + Space — Autocomplete</span>
+              <span data-status-pill class="status-pill neutral">Ready</span>
+            </div>
+          </div>
+
+          <aside class="card matches-card">
+            <h2>Recommended Matches</h2>
+            <ul class="matches-list" data-match-list>
+              <li class="empty-state">Run a query to see your top matches.</li>
+            </ul>
+          </aside>
+        </section>
+
+        <section class="grid lower-grid">
+          <div class="card log-card">
+            <header>
+              <h2>Query Log</h2>
+            </header>
+            <table>
+              <thead>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>Query</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody data-log-body>
+                <tr class="empty-state-row">
+                  <td colspan="3">No queries yet. Hit “Execute Query” to log activity.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card validation-card">
+            <header class="validation-header">
+              <h2>Validation Feed</h2>
+              <span class="badge" data-error-count>0</span>
+            </header>
+            <ul class="insights-list" data-validation-list>
+              <li class="empty-state">No errors yet. Keep querying! 🪄</li>
+            </ul>
+
+            <section class="insights-section">
+              <div class="section-title">
+                <h3>Autocomplete Hints</h3>
+                <span class="badge neutral">live</span>
+              </div>
+              <div class="hint-feed" data-hint-feed>
+                Start typing to see keyword + column tips here.
+              </div>
+            </section>
+
+            <section class="insights-section">
+              <div class="section-title">
+                <h3>Schema Snapshot</h3>
+              </div>
+              <div class="schema-board" data-schema-board></div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script
+      src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"
+      integrity="sha512-cxFsmd725LLJoPLt114F8CbnMD4HzyBbs6k8ZZrVSu2Ce279b9Ec/WWEDuJeayQMZT6X0hgqP/d9vywgq6Z9Aw=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    ></script>
+    <script
+      src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"
+      integrity="sha512-d8YH0gijvOLwObEWj1vDLteA94ppIqh+apMI2vlA38nSxrdbidKfnUSsfx8bVsgcuyo6edSxnl2xe50Tzw9u0Q=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    ></script>
+    <script
+      src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js"
+      integrity="sha512-Aiqn1ytY1/6Yr2vNh+lX6YsJhBKt3vnDnN/SUXOc6Bx/6CkXbkqVKgf/mBlC9ZwTe74MkRUyvMh35vj0IadB1w=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    ></script>
+    <script src="./data.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
+
