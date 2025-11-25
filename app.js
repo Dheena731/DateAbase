@@ -206,9 +206,64 @@
   renderMatches(state.lastResults);
   dom.executeBtn?.addEventListener("click", handleExecute);
 
-  const editor = CodeMirror.fromTextArea(
-    document.getElementById("query-input"),
-    {
+  // Create an editor abstraction. Use CodeMirror when available,
+  // otherwise fall back to the plain textarea so the app remains functional.
+  let editor;
+  const textarea = document.getElementById("query-input");
+  let usingCodeMirror = false;
+
+  function insertAtCursor(text) {
+    if (usingCodeMirror && typeof editor.replaceRange === "function") {
+      const cm = editor;
+      const cursor = cm.getCursor();
+      cm.replaceRange(text, cursor);
+      cm.focus();
+      runValidation();
+      return;
+    }
+    // textarea fallback
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const before = textarea.value.slice(0, start);
+    const after = textarea.value.slice(end);
+    textarea.value = before + text + after;
+    const caret = start + text.length;
+    textarea.setSelectionRange(caret, caret);
+    textarea.focus();
+    runValidation();
+  }
+
+  function simpleAutocomplete() {
+    const pos = textarea.selectionStart;
+    const text = textarea.value;
+    // find token bounds
+    let start = pos;
+    while (start > 0 && /[A-Za-z0-9_.]/.test(text[start - 1])) start--;
+    let end = pos;
+    while (end < text.length && /[A-Za-z0-9_.]/.test(text[end])) end++;
+    const currentWord = text.slice(start, pos).trim();
+    const table = detectActiveTable(text);
+    const candidates = [];
+    sqlKeywords.forEach((k) => candidates.push({ type: "keyword", text: k }));
+    const tableColumns = table && schema[table] ? schema[table].columns : [];
+    tableColumns.forEach((c) => candidates.push({ type: "column", text: c }));
+    const needle = currentWord.toUpperCase();
+    const filtered = candidates.filter((c) => !needle || c.text.toUpperCase().includes(needle));
+    const list = filtered.slice(0, 6);
+    refreshHintFeed(list, table);
+    // attach click handlers to insert text (refreshHintFeed will create chips with text content)
+    const feed = dom.hintFeed;
+    Array.from(feed.querySelectorAll(".hint-chip")).forEach((chip) => {
+      chip.style.cursor = "pointer";
+      chip.addEventListener("click", () => {
+        insertAtCursor(chip.textContent.split("\u00B7")[0].trim() + (chip.textContent.endsWith(" ") ? "" : " "));
+      });
+    });
+  }
+
+  if (typeof window.CodeMirror !== "undefined" && typeof CodeMirror.fromTextArea === "function") {
+    usingCodeMirror = true;
+    editor = CodeMirror.fromTextArea(textarea, {
       mode: "text/x-sql",
       theme: "material-darker",
       lineNumbers: true,
@@ -219,27 +274,67 @@
         "Ctrl-Enter": runValidation,
         "Cmd-Enter": runValidation,
       },
+    });
+
+    if (CodeMirror.registerHelper) {
+      CodeMirror.registerHelper("hint", "dateabase", buildHintHints);
     }
-  );
-
-  CodeMirror.registerHelper("hint", "dateabase", buildHintHints);
-  CodeMirror.commands.autocomplete = triggerAutocomplete;
-
-  editor.on(
-    "change",
-    debounce(() => {
-      runValidation();
-    }, 200)
-  );
-  editor.on("blur", () => runValidation());
-  editor.on("inputRead", (cm, change) => {
-    if (change.origin === "complete") return;
-    const text = change.text.join("");
-    if (/[A-Za-z0-9_.]/.test(text)) {
-      triggerAutocomplete(cm);
+    if (CodeMirror.commands) {
+      CodeMirror.commands.autocomplete = triggerAutocomplete;
     }
-  });
 
+    editor.on(
+      "change",
+      debounce(() => {
+        runValidation();
+      }, 200)
+    );
+    editor.on("blur", () => runValidation());
+    editor.on("inputRead", (cm, change) => {
+      if (change.origin === "complete") return;
+      const text = change.text.join("");
+      if (/[A-Za-z0-9_.]/.test(text)) {
+        triggerAutocomplete(cm);
+      }
+    });
+  } else {
+    // Lightweight fallback so the UI still works without CodeMirror.
+    editor = {
+      getValue: () => textarea.value,
+      setValue: (v) => (textarea.value = v),
+      on: (evt, handler) => {
+        if (evt === "change") {
+          textarea.addEventListener("input", debounce(() => handler(editor), 200));
+        }
+        if (evt === "blur") {
+          textarea.addEventListener("blur", () => handler(editor));
+        }
+      },
+      showHint: () => {},
+      getDoc: () => ({
+        markText: () => ({ clear: () => {} }),
+      }),
+    };
+
+    // Keyboard shortcuts for the textarea fallback
+    textarea.addEventListener("keydown", (e) => {
+      const isCtrl = e.ctrlKey || e.metaKey;
+      if (isCtrl && e.key === "Enter") {
+        e.preventDefault();
+        runValidation();
+      }
+      if (isCtrl && (e.key === " " || e.code === "Space")) {
+        e.preventDefault();
+        simpleAutocomplete();
+      }
+    });
+
+    // Mirror CodeMirror's change/blur handlers
+    textarea.addEventListener("input", debounce(() => runValidation(), 200));
+    textarea.addEventListener("blur", () => runValidation());
+  }
+
+  // Run an initial validation pass so UI shows correct state on load
   runValidation();
 
   function runValidation() {
@@ -382,9 +477,12 @@
       const predicateRegex =
         /([a-zA-Z_][\w\.]*)\s*(=|!=|<>|>=|<=|>|<|like|in)\s*/gi;
       let predicate;
+      const predicateRanges = [];
       while ((predicate = predicateRegex.exec(whereBody))) {
         const rawColumn = predicate[1];
         const normalizedColumn = normalizeColumnToken(rawColumn);
+        // record range so we can avoid flagging identifiers that are part of valid predicates
+        predicateRanges.push({ start: predicate.index, end: predicate.index + predicate[0].length });
         if (
           normalizedColumn &&
           !schema[tableName].columns.includes(normalizedColumn)
@@ -395,6 +493,31 @@
             detail: `Column referenced in WHERE is not on '${tableName}'.`,
             start,
             end: start + rawColumn.length,
+          });
+        }
+      }
+
+      // detect identifiers in WHERE that are NOT followed by an operator (likely incomplete predicates)
+      // e.g. "... AND match_score" (no operator/value) should be a validation error
+      const identRegex = /([a-zA-Z_][\w\.]*)/g;
+      let idMatch;
+      const sqlWords = ["and", "or", "not", "like", "in", "is", "null"];
+      while ((idMatch = identRegex.exec(whereBody))) {
+        const rel = idMatch.index;
+        // skip identifiers that are inside already-detected predicate ranges
+        const inPredicate = predicateRanges.some((r) => rel >= r.start && rel <= r.end);
+        if (inPredicate) continue;
+        const word = idMatch[1].toLowerCase();
+        if (sqlWords.includes(word)) continue;
+        // look ahead to see if an operator follows this identifier
+        const after = whereBody.slice(rel + idMatch[0].length);
+        if (!/^\s*(=|!=|<>|>=|<=|>|<|like|in)\b/i.test(after)) {
+          const start = whereStart + rel;
+          errors.push({
+            title: `Incomplete WHERE predicate`,
+            detail: `Predicate starting at '${idMatch[1]}' looks incomplete. Add an operator and value.`,
+            start,
+            end: start + idMatch[1].length,
           });
         }
       }
@@ -581,26 +704,47 @@
   }
 
   function highlightErrors(query, errors) {
-    state.markers.forEach((marker) => marker.clear());
-    state.markers = [];
-
-    const doc = editor.getDoc();
-    errors.forEach((err) => {
-      if (
-        typeof err.start !== "number" ||
-        typeof err.end !== "number" ||
-        err.start === err.end
-      ) {
-        return;
-      }
-      const from = indexToPos(query, err.start);
-      const to = indexToPos(query, err.end);
-      state.markers.push(
-        doc.markText(from, to, {
-          className: "error-highlight",
-        })
-      );
+    // Clear previous markers/selections
+    state.markers.forEach((marker) => {
+      try {
+        marker.clear();
+      } catch (e) {}
     });
+    state.markers = [];
+    // If using CodeMirror, mark ranges; otherwise select the first error in textarea
+    if (usingCodeMirror) {
+      const doc = editor.getDoc();
+      errors.forEach((err) => {
+        if (
+          typeof err.start !== "number" ||
+          typeof err.end !== "number" ||
+          err.start === err.end
+        ) {
+          return;
+        }
+        const from = indexToPos(query, err.start);
+        const to = indexToPos(query, err.end);
+        state.markers.push(
+          doc.markText(from, to, {
+            className: "error-highlight",
+          })
+        );
+      });
+    } else {
+      // textarea fallback: clear previous class
+      textarea.classList.remove("textarea-error");
+      if (!errors || errors.length === 0) return;
+      const err = errors[0];
+      if (typeof err.start !== "number" || typeof err.end !== "number") return;
+      // focus and select the error range
+      textarea.focus();
+      textarea.setSelectionRange(err.start, err.end);
+      textarea.classList.add("textarea-error");
+      // scroll to selection
+      const line = textarea.value.slice(0, err.start).split("\n").length - 1;
+      const approxTop = line * 20;
+      textarea.scrollTop = approxTop;
+    }
   }
 
   function buildHintHints(cm) {
@@ -655,10 +799,15 @@
 
   function triggerAutocomplete(cm = editor) {
     if (!cm) return;
-    cm.showHint({
-      hint: CodeMirror.hint.dateabase,
-      completeSingle: false,
-    });
+    if (usingCodeMirror) {
+      cm.showHint({
+        hint: CodeMirror.hint.dateabase,
+        completeSingle: false,
+      });
+      return;
+    }
+    // fallback
+    simpleAutocomplete();
   }
 
   function refreshHintFeed(hints, table) {

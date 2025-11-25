@@ -242,6 +242,25 @@ body {
   background: var(--card-alt);
 }
 
+/* Basic textarea styling to match CodeMirror height and show error state */
+#query-input {
+  height: 320px;
+  width: 100%;
+  resize: vertical;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  padding: 12px;
+  font-family: var(--monospace);
+  font-size: 0.96rem;
+  background: var(--card-alt);
+  color: var(--text);
+}
+
+.textarea-error {
+  box-shadow: inset 0 0 0 3px rgba(255, 107, 107, 0.12);
+  outline: 2px solid rgba(255, 107, 107, 0.18);
+}
+
 .CodeMirror-gutters {
   background: var(--card-alt);
   border-right: 1px solid var(--border);
